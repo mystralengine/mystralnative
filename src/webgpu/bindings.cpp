@@ -121,13 +121,17 @@ using ComputePassTimestampWrites = WGPUComputePassTimestampWrites;
 template <typename T>
 static bool readTimestampWrites(js::JSValueHandle descriptor, T& writes) {
     auto prop = g_engine->getProperty(descriptor, "timestampWrites");
-    if (g_engine->isUndefined(prop) || g_engine->isNull(prop)) return false;
-    writes.querySet = (WGPUQuerySet)g_engine->getPrivateData(g_engine->getProperty(prop, "querySet"));
+    if (!g_engine->isObject(prop)) return false;
+    auto qs = g_engine->getProperty(prop, "querySet");
+    if (!g_engine->isObject(qs)) return false;
+    writes.querySet = (WGPUQuerySet)g_engine->getPrivateData(qs);
     auto begin = g_engine->getProperty(prop, "beginningOfPassWriteIndex");
     auto end = g_engine->getProperty(prop, "endOfPassWriteIndex");
     // UINT32_MAX is WGPU_QUERY_SET_INDEX_UNDEFINED (not defined by wgpu-native's header).
-    writes.beginningOfPassWriteIndex = g_engine->isUndefined(begin) ? UINT32_MAX : (uint32_t)g_engine->toNumber(begin);
-    writes.endOfPassWriteIndex = g_engine->isUndefined(end) ? UINT32_MAX : (uint32_t)g_engine->toNumber(end);
+    writes.beginningOfPassWriteIndex = (g_engine->isUndefined(begin) || g_engine->isNull(begin))
+        ? UINT32_MAX : (uint32_t)g_engine->toNumber(begin);
+    writes.endOfPassWriteIndex = (g_engine->isUndefined(end) || g_engine->isNull(end))
+        ? UINT32_MAX : (uint32_t)g_engine->toNumber(end);
     return writes.querySet != nullptr;
 }
 
