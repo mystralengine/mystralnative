@@ -96,6 +96,35 @@ WGPUBool wgpuDevicePoll(WGPUDevice device, WGPUBool wait, WGPUWrappedSubmissionI
 namespace mystral {
 namespace webgpu {
 
+namespace {
+
+// Optional WebGPU features, requested whenever the adapter supports them.
+// Engines such as three.js read device.features to choose texture formats
+// (KTX2/Basis picks BC, ETC2 or ASTC) and filterable float targets.
+const WGPUFeatureName kOptionalFeatures[] = {
+    WGPUFeatureName_IndirectFirstInstance,
+    WGPUFeatureName_TextureCompressionBC,
+    WGPUFeatureName_TextureCompressionETC2,
+    WGPUFeatureName_TextureCompressionASTC,
+    WGPUFeatureName_Float32Filterable,
+#if defined(MYSTRAL_WEBGPU_DAWN)
+    WGPUFeatureName_Float32Blendable,  // not in wgpu-native's header
+#endif
+    WGPUFeatureName_RG11B10UfloatRenderable,
+    WGPUFeatureName_Depth32FloatStencil8,
+};
+
+std::vector<WGPUFeatureName> selectOptionalFeatures(WGPUAdapter adapter) {
+    std::vector<WGPUFeatureName> features;
+    for (WGPUFeatureName feature : kOptionalFeatures) {
+        if (wgpuAdapterHasFeature(adapter, feature)) features.push_back(feature);
+    }
+    std::cout << "[WebGPU] Requesting " << features.size() << " optional features" << std::endl;
+    return features;
+}
+
+}  // namespace
+
 // Callback data for async operations
 struct AdapterRequestData {
     WGPUAdapter adapter = nullptr;
@@ -349,15 +378,11 @@ bool Context::initializeHeadless() {
     WGPULimits requiredLimits = adapterLimits;
     deviceDesc.requiredLimits = &requiredLimits;
 
-    static WGPUFeatureName requiredFeaturesDawn[1];
-    size_t featureCount = 0;
-    if (wgpuAdapterHasFeature(adapter_, WGPUFeatureName_IndirectFirstInstance)) {
-        requiredFeaturesDawn[0] = WGPUFeatureName_IndirectFirstInstance;
-        featureCount = 1;
-        hasIndirectFirstInstance_ = true;
-    }
-    deviceDesc.requiredFeatureCount = featureCount;
-    deviceDesc.requiredFeatures = featureCount > 0 ? requiredFeaturesDawn : nullptr;
+    // Request every optional feature in kOptionalFeatures that the adapter supports.
+    std::vector<WGPUFeatureName> requiredFeatures = selectOptionalFeatures(adapter_);
+    hasIndirectFirstInstance_ = wgpuAdapterHasFeature(adapter_, WGPUFeatureName_IndirectFirstInstance);
+    deviceDesc.requiredFeatureCount = requiredFeatures.size();
+    deviceDesc.requiredFeatures = requiredFeatures.empty() ? nullptr : requiredFeatures.data();
 #elif defined(MYSTRAL_WEBGPU_WGPU)
     WGPUSupportedLimits adapterLimits = {};
     wgpuAdapterGetLimits(adapter_, &adapterLimits);
@@ -365,15 +390,11 @@ bool Context::initializeHeadless() {
     requiredLimits.limits = adapterLimits.limits;
     deviceDesc.requiredLimits = &requiredLimits;
 
-    static WGPUFeatureName requiredFeaturesWGPU[1];
-    size_t featureCount = 0;
-    if (wgpuAdapterHasFeature(adapter_, WGPUFeatureName_IndirectFirstInstance)) {
-        requiredFeaturesWGPU[0] = WGPUFeatureName_IndirectFirstInstance;
-        featureCount = 1;
-        hasIndirectFirstInstance_ = true;
-    }
-    deviceDesc.requiredFeatureCount = featureCount;
-    deviceDesc.requiredFeatures = featureCount > 0 ? requiredFeaturesWGPU : nullptr;
+    // Request every optional feature in kOptionalFeatures that the adapter supports.
+    std::vector<WGPUFeatureName> requiredFeatures = selectOptionalFeatures(adapter_);
+    hasIndirectFirstInstance_ = wgpuAdapterHasFeature(adapter_, WGPUFeatureName_IndirectFirstInstance);
+    deviceDesc.requiredFeatureCount = requiredFeatures.size();
+    deviceDesc.requiredFeatures = requiredFeatures.empty() ? nullptr : requiredFeatures.data();
 #endif
 
     WGPUUncapturedErrorCallbackInfo errorCallbackInfo = {};
@@ -623,21 +644,11 @@ bool Context::createSurface(void* nativeHandle, int platformType) {
 
     deviceDesc.requiredLimits = &requiredLimits;
 
-    // Check if IndirectFirstInstance is supported before requesting it
-    // This feature allows instance_index in shaders to include firstInstance offset
-    static WGPUFeatureName requiredFeaturesDawn[1];
-    size_t featureCount = 0;
-    if (wgpuAdapterHasFeature(adapter_, WGPUFeatureName_IndirectFirstInstance)) {
-        requiredFeaturesDawn[0] = WGPUFeatureName_IndirectFirstInstance;
-        featureCount = 1;
-        hasIndirectFirstInstance_ = true;
-        std::cout << "[WebGPU] Requesting IndirectFirstInstance feature (supported)" << std::endl;
-    } else {
-        hasIndirectFirstInstance_ = false;
-        std::cout << "[WebGPU] IndirectFirstInstance feature NOT supported (continuing without)" << std::endl;
-    }
-    deviceDesc.requiredFeatureCount = featureCount;
-    deviceDesc.requiredFeatures = featureCount > 0 ? requiredFeaturesDawn : nullptr;
+    // Request every optional feature in kOptionalFeatures that the adapter supports.
+    std::vector<WGPUFeatureName> requiredFeatures = selectOptionalFeatures(adapter_);
+    hasIndirectFirstInstance_ = wgpuAdapterHasFeature(adapter_, WGPUFeatureName_IndirectFirstInstance);
+    deviceDesc.requiredFeatureCount = requiredFeatures.size();
+    deviceDesc.requiredFeatures = requiredFeatures.empty() ? nullptr : requiredFeatures.data();
 #elif defined(MYSTRAL_WEBGPU_WGPU)
     // wgpu-native uses WGPURequiredLimits wrapper
     WGPUSupportedLimits adapterLimits = {};
@@ -655,21 +666,11 @@ bool Context::createSurface(void* nativeHandle, int platformType) {
 
     deviceDesc.requiredLimits = &requiredLimits;
 
-    // Check if IndirectFirstInstance is supported before requesting it
-    // This feature allows instance_index in shaders to include firstInstance offset
-    static WGPUFeatureName requiredFeaturesWGPU[1];
-    size_t featureCount = 0;
-    if (wgpuAdapterHasFeature(adapter_, WGPUFeatureName_IndirectFirstInstance)) {
-        requiredFeaturesWGPU[0] = WGPUFeatureName_IndirectFirstInstance;
-        featureCount = 1;
-        hasIndirectFirstInstance_ = true;
-        std::cout << "[WebGPU] Requesting IndirectFirstInstance feature (supported)" << std::endl;
-    } else {
-        hasIndirectFirstInstance_ = false;
-        std::cout << "[WebGPU] IndirectFirstInstance feature NOT supported (continuing without)" << std::endl;
-    }
-    deviceDesc.requiredFeatureCount = featureCount;
-    deviceDesc.requiredFeatures = featureCount > 0 ? requiredFeaturesWGPU : nullptr;
+    // Request every optional feature in kOptionalFeatures that the adapter supports.
+    std::vector<WGPUFeatureName> requiredFeatures = selectOptionalFeatures(adapter_);
+    hasIndirectFirstInstance_ = wgpuAdapterHasFeature(adapter_, WGPUFeatureName_IndirectFirstInstance);
+    deviceDesc.requiredFeatureCount = requiredFeatures.size();
+    deviceDesc.requiredFeatures = requiredFeatures.empty() ? nullptr : requiredFeatures.data();
 #endif
 
     // Set up error callback
@@ -841,15 +842,11 @@ bool Context::createSurfaceWithDescriptor(WGPUSurfaceDescriptor& surfaceDesc) {
     }
     deviceDesc.requiredLimits = &requiredLimits;
 
-    static WGPUFeatureName requiredFeaturesDawn[1];
-    size_t featureCount = 0;
-    if (wgpuAdapterHasFeature(adapter_, WGPUFeatureName_IndirectFirstInstance)) {
-        requiredFeaturesDawn[0] = WGPUFeatureName_IndirectFirstInstance;
-        featureCount = 1;
-        hasIndirectFirstInstance_ = true;
-    }
-    deviceDesc.requiredFeatureCount = featureCount;
-    deviceDesc.requiredFeatures = featureCount > 0 ? requiredFeaturesDawn : nullptr;
+    // Request every optional feature in kOptionalFeatures that the adapter supports.
+    std::vector<WGPUFeatureName> requiredFeatures = selectOptionalFeatures(adapter_);
+    hasIndirectFirstInstance_ = wgpuAdapterHasFeature(adapter_, WGPUFeatureName_IndirectFirstInstance);
+    deviceDesc.requiredFeatureCount = requiredFeatures.size();
+    deviceDesc.requiredFeatures = requiredFeatures.empty() ? nullptr : requiredFeatures.data();
 #elif defined(MYSTRAL_WEBGPU_WGPU)
     WGPUSupportedLimits adapterLimits = {};
     wgpuAdapterGetLimits(adapter_, &adapterLimits);
@@ -861,15 +858,11 @@ bool Context::createSurfaceWithDescriptor(WGPUSurfaceDescriptor& surfaceDesc) {
     }
     deviceDesc.requiredLimits = &requiredLimits;
 
-    static WGPUFeatureName requiredFeaturesWGPU[1];
-    size_t featureCount = 0;
-    if (wgpuAdapterHasFeature(adapter_, WGPUFeatureName_IndirectFirstInstance)) {
-        requiredFeaturesWGPU[0] = WGPUFeatureName_IndirectFirstInstance;
-        featureCount = 1;
-        hasIndirectFirstInstance_ = true;
-    }
-    deviceDesc.requiredFeatureCount = featureCount;
-    deviceDesc.requiredFeatures = featureCount > 0 ? requiredFeaturesWGPU : nullptr;
+    // Request every optional feature in kOptionalFeatures that the adapter supports.
+    std::vector<WGPUFeatureName> requiredFeatures = selectOptionalFeatures(adapter_);
+    hasIndirectFirstInstance_ = wgpuAdapterHasFeature(adapter_, WGPUFeatureName_IndirectFirstInstance);
+    deviceDesc.requiredFeatureCount = requiredFeatures.size();
+    deviceDesc.requiredFeatures = requiredFeatures.empty() ? nullptr : requiredFeatures.data();
 #endif
 
     WGPUUncapturedErrorCallbackInfo errorCallbackInfo = {};

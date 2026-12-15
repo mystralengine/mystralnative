@@ -23,6 +23,7 @@
 #include <vector>
 #include <unordered_map>
 #include <string>
+#include <memory>
 #include <fstream>
 #include <thread>
 #include <chrono>
@@ -85,10 +86,52 @@ static bool g_verboseLogging = false;  // Disabled by default, enable with --deb
 
 // Store references to WebGPU objects
 static WGPUDevice g_device = nullptr;
+
+// WebGPU feature names reported to JS, with their native enum.
+static const std::pair<const char*, WGPUFeatureName> kFeatureNames[] = {
+    {"indirect-first-instance", WGPUFeatureName_IndirectFirstInstance},
+    {"texture-compression-bc", WGPUFeatureName_TextureCompressionBC},
+    {"texture-compression-etc2", WGPUFeatureName_TextureCompressionETC2},
+    {"texture-compression-astc", WGPUFeatureName_TextureCompressionASTC},
+    {"float32-filterable", WGPUFeatureName_Float32Filterable},
+#if defined(MYSTRAL_WEBGPU_DAWN)
+    {"float32-blendable", WGPUFeatureName_Float32Blendable},
+#endif
+    {"rg11b10ufloat-renderable", WGPUFeatureName_RG11B10UfloatRenderable},
+    {"depth32float-stencil8", WGPUFeatureName_Depth32FloatStencil8},
+};
 static WGPUQueue g_queue = nullptr;
 static WGPUSurface g_surface = nullptr;
 static WGPUInstance g_instance = nullptr;
 static js::Engine* g_engine = nullptr;
+
+// A GPUSupportedFeatures stand-in: an array of the device's feature names
+// (so for...of works) with has() and size, like a Set.
+static js::JSValueHandle createFeatureSet(WGPUDevice device) {
+    auto names = std::make_shared<std::vector<std::string>>();
+    for (const auto& feature : kFeatureNames) {
+        if (device && wgpuDeviceHasFeature(device, feature.second)) {
+            names->push_back(feature.first);
+        }
+    }
+
+    auto set = g_engine->newArray(0);
+    for (size_t i = 0; i < names->size(); i++) {
+        g_engine->setPropertyIndex(set, static_cast<uint32_t>(i), g_engine->newString((*names)[i].c_str()));
+    }
+    g_engine->setProperty(set, "size", g_engine->newNumber(static_cast<double>(names->size())));
+    g_engine->setProperty(set, "has",
+        g_engine->newFunction("has", [names](void* ctx, const std::vector<js::JSValueHandle>& args) {
+            if (args.empty()) return g_engine->newBoolean(false);
+            std::string name = g_engine->toString(args[0]);
+            for (const auto& feature : *names) {
+                if (feature == name) return g_engine->newBoolean(true);
+            }
+            return g_engine->newBoolean(false);
+        })
+    );
+    return set;
+}
 
 // Offscreen rendering support (for no-SDL mode)
 static WGPUTexture g_offscreenTexture = nullptr;
@@ -201,6 +244,65 @@ static void onBufferMapped(WGPUBufferMapAsyncStatus status, void* userdata) {
 }
 #endif
 
+// Formats behind optional features (texture-compression-*, rg11b10ufloat-renderable,
+// depth32float-stencil8). Both conversions below fall back to this table.
+static const std::pair<const char*, WGPUTextureFormat> kFeatureTextureFormats[] = {
+    {"bc1-rgba-unorm", WGPUTextureFormat_BC1RGBAUnorm},
+    {"bc1-rgba-unorm-srgb", WGPUTextureFormat_BC1RGBAUnormSrgb},
+    {"bc2-rgba-unorm", WGPUTextureFormat_BC2RGBAUnorm},
+    {"bc2-rgba-unorm-srgb", WGPUTextureFormat_BC2RGBAUnormSrgb},
+    {"bc3-rgba-unorm", WGPUTextureFormat_BC3RGBAUnorm},
+    {"bc3-rgba-unorm-srgb", WGPUTextureFormat_BC3RGBAUnormSrgb},
+    {"bc7-rgba-unorm", WGPUTextureFormat_BC7RGBAUnorm},
+    {"bc7-rgba-unorm-srgb", WGPUTextureFormat_BC7RGBAUnormSrgb},
+    {"bc4-r-unorm", WGPUTextureFormat_BC4RUnorm},
+    {"bc4-r-snorm", WGPUTextureFormat_BC4RSnorm},
+    {"bc5-rg-unorm", WGPUTextureFormat_BC5RGUnorm},
+    {"bc5-rg-snorm", WGPUTextureFormat_BC5RGSnorm},
+    {"bc6h-rgb-ufloat", WGPUTextureFormat_BC6HRGBUfloat},
+    {"bc6h-rgb-float", WGPUTextureFormat_BC6HRGBFloat},
+    {"etc2-rgb8unorm", WGPUTextureFormat_ETC2RGB8Unorm},
+    {"etc2-rgb8unorm-srgb", WGPUTextureFormat_ETC2RGB8UnormSrgb},
+    {"etc2-rgb8a1unorm", WGPUTextureFormat_ETC2RGB8A1Unorm},
+    {"etc2-rgb8a1unorm-srgb", WGPUTextureFormat_ETC2RGB8A1UnormSrgb},
+    {"etc2-rgba8unorm", WGPUTextureFormat_ETC2RGBA8Unorm},
+    {"etc2-rgba8unorm-srgb", WGPUTextureFormat_ETC2RGBA8UnormSrgb},
+    {"eac-r11unorm", WGPUTextureFormat_EACR11Unorm},
+    {"eac-r11snorm", WGPUTextureFormat_EACR11Snorm},
+    {"eac-rg11unorm", WGPUTextureFormat_EACRG11Unorm},
+    {"eac-rg11snorm", WGPUTextureFormat_EACRG11Snorm},
+    {"astc-4x4-unorm", WGPUTextureFormat_ASTC4x4Unorm},
+    {"astc-4x4-unorm-srgb", WGPUTextureFormat_ASTC4x4UnormSrgb},
+    {"astc-5x4-unorm", WGPUTextureFormat_ASTC5x4Unorm},
+    {"astc-5x4-unorm-srgb", WGPUTextureFormat_ASTC5x4UnormSrgb},
+    {"astc-5x5-unorm", WGPUTextureFormat_ASTC5x5Unorm},
+    {"astc-5x5-unorm-srgb", WGPUTextureFormat_ASTC5x5UnormSrgb},
+    {"astc-6x5-unorm", WGPUTextureFormat_ASTC6x5Unorm},
+    {"astc-6x5-unorm-srgb", WGPUTextureFormat_ASTC6x5UnormSrgb},
+    {"astc-6x6-unorm", WGPUTextureFormat_ASTC6x6Unorm},
+    {"astc-6x6-unorm-srgb", WGPUTextureFormat_ASTC6x6UnormSrgb},
+    {"astc-8x5-unorm", WGPUTextureFormat_ASTC8x5Unorm},
+    {"astc-8x5-unorm-srgb", WGPUTextureFormat_ASTC8x5UnormSrgb},
+    {"astc-8x6-unorm", WGPUTextureFormat_ASTC8x6Unorm},
+    {"astc-8x6-unorm-srgb", WGPUTextureFormat_ASTC8x6UnormSrgb},
+    {"astc-8x8-unorm", WGPUTextureFormat_ASTC8x8Unorm},
+    {"astc-8x8-unorm-srgb", WGPUTextureFormat_ASTC8x8UnormSrgb},
+    {"astc-10x5-unorm", WGPUTextureFormat_ASTC10x5Unorm},
+    {"astc-10x5-unorm-srgb", WGPUTextureFormat_ASTC10x5UnormSrgb},
+    {"astc-10x6-unorm", WGPUTextureFormat_ASTC10x6Unorm},
+    {"astc-10x6-unorm-srgb", WGPUTextureFormat_ASTC10x6UnormSrgb},
+    {"astc-10x8-unorm", WGPUTextureFormat_ASTC10x8Unorm},
+    {"astc-10x8-unorm-srgb", WGPUTextureFormat_ASTC10x8UnormSrgb},
+    {"astc-10x10-unorm", WGPUTextureFormat_ASTC10x10Unorm},
+    {"astc-10x10-unorm-srgb", WGPUTextureFormat_ASTC10x10UnormSrgb},
+    {"astc-12x10-unorm", WGPUTextureFormat_ASTC12x10Unorm},
+    {"astc-12x10-unorm-srgb", WGPUTextureFormat_ASTC12x10UnormSrgb},
+    {"astc-12x12-unorm", WGPUTextureFormat_ASTC12x12Unorm},
+    {"astc-12x12-unorm-srgb", WGPUTextureFormat_ASTC12x12UnormSrgb},
+    {"rg11b10ufloat", WGPUTextureFormat_RG11B10Ufloat},
+    {"depth32float-stencil8", WGPUTextureFormat_Depth32FloatStencil8},
+};
+
 /**
  * Convert texture format enum to string
  */
@@ -221,7 +323,11 @@ static const char* formatToString(WGPUTextureFormat format) {
         case WGPUTextureFormat_Depth24Plus: return "depth24plus";
         case WGPUTextureFormat_Depth24PlusStencil8: return "depth24plus-stencil8";
         case WGPUTextureFormat_Depth32Float: return "depth32float";
-        default: return "bgra8unorm";  // Default
+        default:
+            for (const auto& entry : kFeatureTextureFormats) {
+                if (entry.second == format) return entry.first;
+            }
+            return "bgra8unorm";  // Default
     }
 }
 
@@ -244,6 +350,9 @@ static WGPUTextureFormat stringToFormat(const std::string& format) {
     if (format == "depth24plus") return WGPUTextureFormat_Depth24Plus;
     if (format == "depth24plus-stencil8") return WGPUTextureFormat_Depth24PlusStencil8;
     if (format == "depth32float") return WGPUTextureFormat_Depth32Float;
+    for (const auto& entry : kFeatureTextureFormats) {
+        if (format == entry.first) return entry.second;
+    }
     // Log unrecognized formats for debugging
     if (!format.empty()) {
         std::cerr << "[WebGPU] Warning: Unrecognized format '" << format << "', defaulting to BGRA8Unorm" << std::endl;
@@ -1532,21 +1641,8 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                     g_engine->setProperty(deviceLimits, "minStorageBufferOffsetAlignment", g_engine->newNumber(256));
                     g_engine->setProperty(device, "limits", deviceLimits);
 
-                    // device.features - Set-like object with enabled features
-                    // These should match the features exposed in adapter.features that were requested
-                    auto deviceFeatures = g_engine->newArray(0);
-                    g_engine->setProperty(deviceFeatures, "has",
-                        g_engine->newFunction("has", [](void* ctx, const std::vector<js::JSValueHandle>& args) {
-                            if (args.empty()) return g_engine->newBoolean(false);
-                            std::string featureName = g_engine->toString(args[0]);
-                            // indirect-first-instance enables non-zero firstInstance in indirect draws
-                            if (featureName == "indirect-first-instance") {
-                                return g_engine->newBoolean(true);
-                            }
-                            // timestamp-query is NOT supported yet - bindings not implemented
-                            return g_engine->newBoolean(false);
-                        })
-                    );
+                    // device.features - the features the device was created with
+                    auto deviceFeatures = createFeatureSet(g_device);
                     g_engine->setProperty(device, "features", deviceFeatures);
 
                     // device.createBuffer(descriptor)
@@ -4141,25 +4237,9 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                 })
             );
 
-            // adapter.features - Set-like object that is also iterable
-            // We use an array for iteration support with a has() method added
-            // Dawn supports indirect-first-instance on Metal which is required for indirect draws
-            // with non-zero firstInstance values
-            auto features = g_engine->newArray(0);
-            g_engine->setProperty(features, "has",
-                g_engine->newFunction("has", [](void* ctx, const std::vector<js::JSValueHandle>& args) {
-                    if (args.empty()) return g_engine->newBoolean(false);
-                    std::string featureName = g_engine->toString(args[0]);
-                    // indirect-first-instance is required for indirect draws with non-zero firstInstance
-                    // This is supported by Dawn on all backends
-                    if (featureName == "indirect-first-instance") {
-                        return g_engine->newBoolean(true);
-                    }
-                    // timestamp-query is NOT supported yet - bindings not implemented
-                    return g_engine->newBoolean(false);
-                })
-            );
-            g_engine->setProperty(features, "size", g_engine->newNumber(1));
+            // adapter.features - the device is created before JS runs, so report
+            // the features it has. requestDevice() returns that device.
+            auto features = createFeatureSet(g_device);
             g_engine->setProperty(adapter, "features", features);
 
             // adapter.limits
