@@ -494,8 +494,17 @@ async function extractArchive(archivePath, destDir) {
     mkdirSync(destDir, { recursive: true });
   }
 
-  if (archivePath.endsWith('.zip')) {
-    execSync(`unzip -o "${archivePath}" -d "${destDir}"`, { stdio: 'inherit' });
+  if (archivePath.endsWith('.zip') || archivePath.endsWith('.aar')) {
+    if (process.platform === 'win32') {
+      // Windows runners may not have `unzip` on PATH; prefer 7z, fall back to built-in bsdtar.
+      try {
+        execSync(`7z x "${archivePath}" -o"${destDir}" -y`, { stdio: 'inherit' });
+      } catch {
+        execSync(`tar -xf "${archivePath}" -C "${destDir}"`, { stdio: 'inherit' });
+      }
+    } else {
+      execSync(`unzip -o "${archivePath}" -d "${destDir}"`, { stdio: 'inherit' });
+    }
   } else if (archivePath.endsWith('.tar.gz') || archivePath.endsWith('.tgz')) {
     // On Windows with git-bash, tar needs Unix-style paths
     const unixArchive = toUnixPath(archivePath);
