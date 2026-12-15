@@ -338,6 +338,24 @@ void initializeAudioBindings(js::Engine* engine) {
         }
     );
 
+    // A native function is not a constructor on QuickJS and JavaScriptCore, so
+    // `new AudioContext()` threw "not a constructor" there. Wrap the native
+    // factory in a plain JS function: it works with `new`, Reflect.construct
+    // and a plain call, and `instanceof AudioContext` holds.
+    auto makeConstructor = engine->evalScriptWithResult(R"JS((function (create) {
+  function AudioContext(options) {
+    const context = create(options);
+    Object.setPrototypeOf(context, AudioContext.prototype);
+    return context;
+  }
+  return AudioContext;
+}))JS", "audio-context-constructor.js");
+    if (engine->isFunction(makeConstructor)) {
+        audioContextCtor = engine->call(makeConstructor, engine->newUndefined(), {audioContextCtor});
+    } else {
+        std::cerr << "[Audio] Warning: AudioContext is callable but not constructible" << std::endl;
+    }
+
     engine->setGlobalProperty("AudioContext", audioContextCtor);
 
     // Also support webkitAudioContext for compatibility
