@@ -1003,6 +1003,7 @@ set(MYSTRAL_SOURCES
     src/fs/file_watcher.cpp
     src/gltf/gltf_loader.cpp
     src/audio/audio_context.cpp
+    src/audio/vorbis_impl.c
     src/audio/audio_bindings.cpp
     src/vfs/embedded_bundle.cpp
     src/storage/local_storage.cpp

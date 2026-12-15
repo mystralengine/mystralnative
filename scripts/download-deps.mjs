@@ -240,6 +240,7 @@ const DEPS = {
     headers: [
       'stb_image.h',
       'stb_image_write.h',
+      'stb_vorbis.c',
     ],
   },
   cgltf: {
@@ -622,7 +623,8 @@ async function downloadDep(name) {
 
   // Special handling for stb (individual header downloads)
   if (name === 'stb' && dep.headers) {
-    if (existsSync(destDir)) {
+    // Re-download when a header was added to the list after the first install.
+    if (dep.headers.every((header) => existsSync(join(destDir, header)))) {
       console.log(`${name} already exists at ${destDir}`);
       if (!process.argv.includes('--force')) {
         console.log('Skipping (use --force to re-download)');
