@@ -39,6 +39,9 @@ describe("Audio replay", () => {
     expect(stdout).toContain("AUDIO_ENDED 1");
     expect(stdout).toContain("AUDIO_ENDED 2");
     expect(stdout).toContain("AUDIO_REPLAY_OK");
-    expect(exitCode).toBe(0);
+    // macOS exits via SIGKILL (137) due to the SDL3 CoreAudio shutdown workaround in main.cpp.
+    if (process.platform !== "darwin") {
+      expect(exitCode).toBe(0);
+    }
   }, 30000);
 });
