@@ -23,6 +23,7 @@
 #include <vector>
 #include <unordered_map>
 #include <string>
+#include <cstdint>
 #include <memory>
 #include <fstream>
 #include <thread>
@@ -99,11 +100,40 @@ static const std::pair<const char*, WGPUFeatureName> kFeatureNames[] = {
 #endif
     {"rg11b10ufloat-renderable", WGPUFeatureName_RG11B10UfloatRenderable},
     {"depth32float-stencil8", WGPUFeatureName_Depth32FloatStencil8},
+    {"timestamp-query", WGPUFeatureName_TimestampQuery},
 };
 static WGPUQueue g_queue = nullptr;
 static WGPUSurface g_surface = nullptr;
 static WGPUInstance g_instance = nullptr;
 static js::Engine* g_engine = nullptr;
+
+// Dawn has one timestamp-writes struct for both pass types; wgpu-native has two.
+#if defined(MYSTRAL_WEBGPU_DAWN)
+using RenderPassTimestampWrites = WGPUPassTimestampWrites;
+using ComputePassTimestampWrites = WGPUPassTimestampWrites;
+#else
+using RenderPassTimestampWrites = WGPURenderPassTimestampWrites;
+using ComputePassTimestampWrites = WGPUComputePassTimestampWrites;
+#endif
+
+// Reads descriptor.timestampWrites (GPURenderPassTimestampWrites or
+// GPUComputePassTimestampWrites). Returns false when there is none.
+template <typename T>
+static bool readTimestampWrites(js::JSValueHandle descriptor, T& writes) {
+    auto prop = g_engine->getProperty(descriptor, "timestampWrites");
+    if (!g_engine->isObject(prop)) return false;
+    auto qs = g_engine->getProperty(prop, "querySet");
+    if (!g_engine->isObject(qs)) return false;
+    writes.querySet = (WGPUQuerySet)g_engine->getPrivateData(qs);
+    auto begin = g_engine->getProperty(prop, "beginningOfPassWriteIndex");
+    auto end = g_engine->getProperty(prop, "endOfPassWriteIndex");
+    // UINT32_MAX is WGPU_QUERY_SET_INDEX_UNDEFINED (not defined by wgpu-native's header).
+    writes.beginningOfPassWriteIndex = (g_engine->isUndefined(begin) || g_engine->isNull(begin))
+        ? UINT32_MAX : (uint32_t)g_engine->toNumber(begin);
+    writes.endOfPassWriteIndex = (g_engine->isUndefined(end) || g_engine->isNull(end))
+        ? UINT32_MAX : (uint32_t)g_engine->toNumber(end);
+    return writes.querySet != nullptr;
+}
 
 // A GPUSupportedFeatures stand-in: an array of the device's feature names
 // (so for...of works) with has() and size, like a Set.
@@ -1646,6 +1676,44 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                     g_engine->setProperty(device, "features", deviceFeatures);
 
                     // device.createBuffer(descriptor)
+                    // device.createQuerySet({ type: "timestamp", count })
+                    g_engine->setProperty(device, "createQuerySet",
+                        g_engine->newFunction("createQuerySet", [](void* ctx, const std::vector<js::JSValueHandle>& args) {
+                            if (args.empty()) {
+                                g_engine->throwException("createQuerySet requires a descriptor");
+                                return g_engine->newUndefined();
+                            }
+                            std::string type = g_engine->toString(g_engine->getProperty(args[0], "type"));
+                            if (type != "timestamp") {
+                                g_engine->throwException("createQuerySet: only type 'timestamp' is supported");
+                                return g_engine->newUndefined();
+                            }
+                            uint32_t count = (uint32_t)g_engine->toNumber(g_engine->getProperty(args[0], "count"));
+
+                            WGPUQuerySetDescriptor desc = {};
+                            desc.type = WGPUQueryType_Timestamp;
+                            desc.count = count;
+                            WGPUQuerySet querySet = wgpuDeviceCreateQuerySet(g_device, &desc);
+                            if (!querySet) {
+                                g_engine->throwException("createQuerySet failed (is timestamp-query enabled?)");
+                                return g_engine->newUndefined();
+                            }
+
+                            auto jsQuerySet = g_engine->newObject();
+                            g_engine->setPrivateData(jsQuerySet, querySet);
+                            g_engine->setProperty(jsQuerySet, "type", g_engine->newString("timestamp"));
+                            g_engine->setProperty(jsQuerySet, "count", g_engine->newNumber(count));
+                            g_engine->setProperty(jsQuerySet, "destroy",
+                                g_engine->newFunction("destroy", [querySet](void* ctx, const std::vector<js::JSValueHandle>& args) {
+                                    // Destroy only: the JS object still holds the handle.
+                                    wgpuQuerySetDestroy(querySet);
+                                    return g_engine->newUndefined();
+                                })
+                            );
+                            return jsQuerySet;
+                        })
+                    );
+
                     g_engine->setProperty(device, "createBuffer",
                         g_engine->newFunction("createBuffer", [](void* ctx, const std::vector<js::JSValueHandle>& args) {
                             if (args.empty()) {
@@ -2602,6 +2670,11 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                                         if (g_verboseLogging) std::cout << "[WebGPU] Render pass with depth attachment, clear=" << depthStencilAttachment.depthClearValue << std::endl;
                                     }
 
+                                    RenderPassTimestampWrites timestampWrites = {};
+                                    if (readTimestampWrites(descriptor, timestampWrites)) {
+                                        renderPassDesc.timestampWrites = &timestampWrites;
+                                    }
+
                                     // Begin render pass on the captured encoder (not the global)
                                     WGPURenderPassEncoder renderPass = wgpuCommandEncoderBeginRenderPass(encoderToUse, &renderPassDesc);
 
@@ -2922,6 +2995,11 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                                     }
 
                                     WGPUComputePassDescriptor computePassDesc = {};
+                                    ComputePassTimestampWrites timestampWrites = {};
+                                    if (!args.empty() && g_engine->isObject(args[0]) &&
+                                        readTimestampWrites(args[0], timestampWrites)) {
+                                        computePassDesc.timestampWrites = &timestampWrites;
+                                    }
                                     g_jsComputePass = wgpuCommandEncoderBeginComputePass(g_jsCommandEncoder, &computePassDesc);
 
                                     auto jsComputePass = g_engine->newObject();
@@ -2983,6 +3061,24 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                             );
 
                             // encoder.copyBufferToBuffer(source, sourceOffset, destination, destinationOffset, size)
+                            // encoder.resolveQuerySet(querySet, firstQuery, queryCount, destination, destinationOffset)
+                            g_engine->setProperty(jsEncoder, "resolveQuerySet",
+                                g_engine->newFunction("resolveQuerySet", [](void* ctx, const std::vector<js::JSValueHandle>& args) {
+                                    if (args.size() < 5 || !g_jsCommandEncoder) return g_engine->newUndefined();
+
+                                    WGPUQuerySet querySet = (WGPUQuerySet)g_engine->getPrivateData(args[0]);
+                                    uint32_t firstQuery = (uint32_t)g_engine->toNumber(args[1]);
+                                    uint32_t queryCount = (uint32_t)g_engine->toNumber(args[2]);
+                                    WGPUBuffer destination = (WGPUBuffer)g_engine->getPrivateData(args[3]);
+                                    uint64_t destinationOffset = (uint64_t)g_engine->toNumber(args[4]);
+
+                                    if (querySet && destination) {
+                                        wgpuCommandEncoderResolveQuerySet(g_jsCommandEncoder, querySet, firstQuery, queryCount, destination, destinationOffset);
+                                    }
+                                    return g_engine->newUndefined();
+                                })
+                            );
+
                             g_engine->setProperty(jsEncoder, "copyBufferToBuffer",
                                 g_engine->newFunction("copyBufferToBuffer", [](void* ctx, const std::vector<js::JSValueHandle>& args) {
                                     if (args.size() < 5 || !g_jsCommandEncoder) return g_engine->newUndefined();
