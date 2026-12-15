@@ -55,6 +55,16 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            // 16 KB page support: AGP 8.2 stores uncompressed .so files with only
+            // 4 KB zip alignment. Compressed libraries are extracted at install
+            // time, so their zip alignment does not matter. Drop this after
+            // moving to AGP 8.5.1+, which aligns uncompressed libraries to 16 KB.
+            useLegacyPackaging = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
