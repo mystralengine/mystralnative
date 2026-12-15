@@ -8,6 +8,12 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <cstdlib>
+#include <limits>
+
+// stb_vorbis is compiled once in vorbis_impl.c; only this call is needed here.
+extern "C" int stb_vorbis_decode_memory(const unsigned char* mem, int len, int* channels,
+                                        int* sample_rate, short** output);
 
 namespace mystral {
 namespace audio {
@@ -367,7 +373,48 @@ void AudioContext::sdlAudioCallback(void* userdata, SDL_AudioStream* stream, int
 // Audio Decoding
 // ============================================================================
 
+/**
+ * Decode Ogg Vorbis with stb_vorbis. Returns nullptr when the data is not
+ * decodable Vorbis (truncated, corrupt, or an Ogg file holding Opus or FLAC).
+ */
+static std::shared_ptr<AudioBuffer> decodeOggVorbis(const uint8_t* data, size_t length) {
+    if (length > static_cast<size_t>(std::numeric_limits<int>::max())) {
+        std::cerr << "[Audio] Ogg Vorbis data is too large: " << length << " bytes" << std::endl;
+        return nullptr;
+    }
+
+    int numChannels = 0;
+    int sampleRate = 0;
+    short* samples = nullptr;
+    int numFrames = stb_vorbis_decode_memory(data, static_cast<int>(length), &numChannels, &sampleRate, &samples);
+    if (numFrames <= 0 || numChannels <= 0 || sampleRate <= 0 || !samples) {
+        std::cerr << "[Audio] Failed to load audio: not decodable Ogg Vorbis "
+                     "(truncated, corrupt, or another codec such as Opus)" << std::endl;
+        std::free(samples);
+        return nullptr;
+    }
+
+    size_t numSamples = static_cast<size_t>(numFrames) * numChannels;
+    std::vector<float> floatData(numSamples);
+    for (size_t i = 0; i < numSamples; i++) {
+        floatData[i] = samples[i] / 32768.0f;
+    }
+    std::free(samples);
+
+    auto buffer = std::make_shared<AudioBuffer>(static_cast<float>(sampleRate), numChannels, numFrames);
+    buffer->setFromInterleaved(floatData.data(), numSamples, numChannels);
+
+    std::cout << "[Audio] Decoded Ogg Vorbis: " << numFrames << " frames, "
+              << numChannels << " channels, " << sampleRate << " Hz" << std::endl;
+    return buffer;
+}
+
 std::shared_ptr<AudioBuffer> decodeAudioFile(const uint8_t* data, size_t length, float targetSampleRate) {
+    // Ogg files start with the "OggS" page marker; everything else goes to SDL (WAV).
+    if (length >= 4 && std::memcmp(data, "OggS", 4) == 0) {
+        return decodeOggVorbis(data, length);
+    }
+
     // Use SDL to load audio data
     SDL_IOStream* io = SDL_IOFromConstMem(data, length);
     if (!io) {
