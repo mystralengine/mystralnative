@@ -24,12 +24,13 @@ public class MystralActivity extends SDLActivity {
 
     /**
      * Override to specify which native libraries to load.
-     * SDL handles loading SDL3, then we load mystral-runtime.
+     * SDL3 is linked statically into mystral-runtime (CMakeLists.txt builds it
+     * from source), so there is no libSDL3.so to load. A prebuilt shared SDL3
+     * would still load, as a dependency of mystral-runtime.
      */
     @Override
     protected String[] getLibraries() {
         return new String[] {
-            "SDL3",
             "mystral-runtime"
         };
     }

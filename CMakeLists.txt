@@ -638,6 +638,11 @@ if(MYSTRAL_PLATFORM STREQUAL "ios")
         set(SKIA_LIB_SUBDIR "device-arm64")
         set(SKIA_PLATFORM_DIR "ios-gpu")
     endif()
+elseif(ANDROID)
+    # No Android Skia build is downloaded. Without this branch, an x86_64 Android
+    # build picks up the desktop Linux Skia from third_party/skia, and fails on
+    # its fontconfig headers. Canvas 2D stays disabled on Android.
+    set(SKIA_TARGET_DIR "")
 else()
     set(SKIA_DIR ${THIRD_PARTY_DIR}/skia)
     set(SKIA_TARGET_DIR ${SKIA_DIR})
@@ -1344,6 +1349,14 @@ if(TARGET quiche::quiche)
     elseif(WIN32)
         # Sockets (WebTransport UDP) + system libs required by BoringSSL on Windows.
         target_link_libraries(mystral-runtime PUBLIC ws2_32 advapi32 crypt32 bcrypt userenv ntdll)
+    elseif(ANDROID)
+        # Bionic has pthread in libc; there is no libpthread to link.
+        target_link_libraries(mystral-runtime PUBLIC dl m)
+        # quiche and wgpu-native are both Rust staticlibs and carry the same Rust
+        # runtime symbols. The desktop CLI already allows this for wgpu + swc.
+        if(MYSTRAL_USE_WGPU)
+            target_link_options(mystral-runtime PRIVATE "LINKER:--allow-multiple-definition")
+        endif()
     elseif(UNIX)
         target_link_libraries(mystral-runtime PUBLIC pthread dl m)
     endif()

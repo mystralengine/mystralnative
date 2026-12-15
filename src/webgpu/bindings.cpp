@@ -3529,8 +3529,11 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
 
                             std::vector<WGPUBindGroupLayoutEntry> layoutEntries;
                             layoutEntries.reserve(entryCount);
+#if defined(MYSTRAL_WEBGPU_DAWN)
+                            // External textures are a Dawn extension; wgpu-native has no such type.
                             std::vector<WGPUExternalTextureBindingLayout> externalTextureLayouts;
                             externalTextureLayouts.reserve(entryCount);
+#endif
 
                             for (int i = 0; i < entryCount; i++) {
                                 auto entry = g_engine->getPropertyIndex(entries, i);
@@ -3634,6 +3637,7 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                                     }
                                 }
 
+#if defined(MYSTRAL_WEBGPU_DAWN)
                                 // Check for external texture binding (WebGPU chain extension)
                                 auto externalTexture = g_engine->getProperty(entry, "externalTexture");
                                 if (!g_engine->isUndefined(externalTexture)) {
@@ -3643,6 +3647,7 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                                     externalLayout.chain.sType = WGPUSType_ExternalTextureBindingLayout;
                                     layoutEntry.nextInChain = &externalLayout.chain;
                                 }
+#endif
 
                                 layoutEntries.push_back(layoutEntry);
                             }
