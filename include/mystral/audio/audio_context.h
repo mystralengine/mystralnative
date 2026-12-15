@@ -148,8 +148,9 @@ public:
 
     bool isPlaying() const { return isPlaying_; }
 
-    // Event callback
-    std::function<void()> onended;
+    // True once after playback ends. The audio thread sets it; the JS thread
+    // reads it and fires onended (see processAudioEvents).
+    bool takeEnded() { return ended_.exchange(false); }
 
     void process(float* output, size_t numFrames, int numChannels) override;
 
@@ -158,7 +159,10 @@ private:
     bool loop_ = false;
     double loopStart_ = 0;
     double loopEnd_ = 0;
-    bool isPlaying_ = false;
+    // Read and written by both the JS thread and the audio thread.
+    std::atomic<bool> isPlaying_{false};
+    std::atomic<bool> ended_{false};
+    bool started_ = false;
     size_t playbackPosition_ = 0;
     double startTime_ = 0;
     double stopTime_ = -1;

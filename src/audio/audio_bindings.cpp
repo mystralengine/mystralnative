@@ -8,6 +8,7 @@
 #include "mystral/js/engine.h"
 #include <iostream>
 #include <unordered_map>
+#include <vector>
 
 namespace mystral {
 namespace audio {
@@ -15,8 +16,17 @@ namespace audio {
 // Global storage for audio objects
 static std::unordered_map<void*, std::unique_ptr<AudioContext>> g_audioContexts;
 static std::unordered_map<void*, std::shared_ptr<AudioBuffer>> g_audioBuffers;
-static std::unordered_map<void*, std::unique_ptr<AudioBufferSourceNode>> g_sourceNodes;
+static std::unordered_map<AudioBufferSourceNode*, std::unique_ptr<AudioBufferSourceNode>> g_sourceNodes;
 static std::unordered_map<void*, std::unique_ptr<GainNode>> g_gainNodes;
+
+// JS objects of source nodes that can still fire onended. Protected from GC
+// until their onended runs on the JS thread.
+static std::unordered_map<AudioBufferSourceNode*, js::JSValueHandle> g_sourceHandles;
+
+// JS helper that turns `buffer` and `loop` on a source node into accessors,
+// so `source.buffer = b` reaches the native node like it does in a browser.
+static js::JSValueHandle g_defineSourceAccessors;
+static bool g_hasSourceAccessors = false;
 
 static js::Engine* g_jsEngine = nullptr;
 
@@ -71,8 +81,7 @@ js::JSValueHandle createSourceNodeJS(js::Engine* engine, AudioBufferSourceNode* 
     // Store context reference
     engine->setProperty(jsNode, "context", contextJS);
 
-    // buffer property
-    engine->setProperty(jsNode, "buffer", engine->newNull());
+    // buffer property (accessor defined below, backed by _setBuffer)
     engine->setProperty(jsNode, "_setBuffer",
         engine->newFunction("_setBuffer", [nodePtr](void* ctx, const std::vector<js::JSValueHandle>& args) -> js::JSValueHandle {
             if (args.empty()) return g_jsEngine->newUndefined();
@@ -99,8 +108,7 @@ js::JSValueHandle createSourceNodeJS(js::Engine* engine, AudioBufferSourceNode* 
         })
     );
 
-    // loop property
-    engine->setProperty(jsNode, "loop", engine->newBoolean(false));
+    // loop property (accessor defined below, backed by _setLoop)
     engine->setProperty(jsNode, "_setLoop",
         engine->newFunction("_setLoop", [nodePtr](void* ctx, const std::vector<js::JSValueHandle>& args) -> js::JSValueHandle {
             if (args.empty()) return g_jsEngine->newUndefined();
@@ -152,8 +160,12 @@ js::JSValueHandle createSourceNodeJS(js::Engine* engine, AudioBufferSourceNode* 
         })
     );
 
-    // onended callback
+    // onended callback, fired on the JS thread by processAudioEvents()
     engine->setProperty(jsNode, "onended", engine->newNull());
+
+    if (g_hasSourceAccessors) {
+        engine->call(g_defineSourceAccessors, engine->newUndefined(), {jsNode});
+    }
 
     return jsNode;
 }
@@ -244,7 +256,12 @@ js::JSValueHandle createAudioContextJS(js::Engine* engine, AudioContext* ctxPtr)
 
             // Pass undefined for context (not needed for our implementation)
             auto jsNode = createSourceNodeJS(g_jsEngine, nodePtr, g_jsEngine->newUndefined());
-            g_sourceNodes[jsNode.ptr] = std::move(node);
+            // Keep the JS object alive until its onended has fired.
+            // ponytail: a node that is never started stays protected; release it
+            // through a finalizer if scripts create many unplayed nodes.
+            g_jsEngine->protect(jsNode);
+            g_sourceHandles[nodePtr] = jsNode;
+            g_sourceNodes[nodePtr] = std::move(node);
 
             return jsNode;
         })
@@ -343,7 +360,51 @@ void initializeAudioBindings(js::Engine* engine) {
     // Also support webkitAudioContext for compatibility
     engine->setGlobalProperty("webkitAudioContext", audioContextCtor);
 
+    g_defineSourceAccessors = engine->evalScriptWithResult(R"JS((function (node) {
+  let buffer = null;
+  let loop = false;
+  Object.defineProperty(node, "buffer", {
+    enumerable: true,
+    get() { return buffer; },
+    set(value) { buffer = value; if (value) node._setBuffer(value); },
+  });
+  Object.defineProperty(node, "loop", {
+    enumerable: true,
+    get() { return loop; },
+    set(value) { loop = !!value; node._setLoop(loop); },
+  });
+}))JS", "audio-source-accessors.js");
+    g_hasSourceAccessors = engine->isFunction(g_defineSourceAccessors);
+    if (g_hasSourceAccessors) {
+        engine->protect(g_defineSourceAccessors);
+    } else {
+        std::cerr << "[Audio] Warning: source.buffer/loop accessors unavailable" << std::endl;
+    }
+
     std::cout << "[Audio] Web Audio API bindings initialized" << std::endl;
+}
+
+void processAudioEvents() {
+    if (!g_jsEngine) return;
+
+    // Collect first: an onended callback may create and start new sources.
+    std::vector<AudioBufferSourceNode*> ended;
+    for (auto& entry : g_sourceHandles) {
+        if (entry.first->takeEnded()) ended.push_back(entry.first);
+    }
+
+    for (auto* node : ended) {
+        auto it = g_sourceHandles.find(node);
+        if (it == g_sourceHandles.end()) continue;
+        js::JSValueHandle jsNode = it->second;
+        g_sourceHandles.erase(it);
+
+        auto callback = g_jsEngine->getProperty(jsNode, "onended");
+        if (g_jsEngine->isFunction(callback)) {
+            g_jsEngine->call(callback, jsNode, {});
+        }
+        g_jsEngine->unprotect(jsNode);
+    }
 }
 
 void cleanupAudioBindings() {
@@ -361,6 +422,12 @@ void cleanupAudioBindings() {
     g_audioContexts.clear();
 
     // Source nodes and buffers don't have SDL resources, safe to destroy
+    if (g_jsEngine) {
+        for (auto& entry : g_sourceHandles) g_jsEngine->unprotect(entry.second);
+        if (g_hasSourceAccessors) g_jsEngine->unprotect(g_defineSourceAccessors);
+    }
+    g_sourceHandles.clear();
+    g_hasSourceAccessors = false;
     g_sourceNodes.clear();
     g_gainNodes.clear();
     g_audioBuffers.clear();
