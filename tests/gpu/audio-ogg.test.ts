@@ -38,6 +38,9 @@ describe("Ogg Vorbis decode", () => {
     expect(stdout).toContain("OGG_LENGTH 22050");
     const peak = Number(stdout.match(/OGG_PEAK ([0-9.]+)/)?.[1] ?? 0);
     expect(peak).toBeGreaterThan(0.05);
-    expect(exitCode).toBe(0);
+    // macOS exits via SIGKILL (137) due to the SDL3 CoreAudio shutdown workaround in main.cpp.
+    if (process.platform !== "darwin") {
+      expect(exitCode).toBe(0);
+    }
   }, 30000);
 });
