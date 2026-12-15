@@ -42,7 +42,6 @@ async function main() {
     // Create source node and play
     const source = audioCtx.createBufferSource();
     source.buffer = buffer;
-    source._setBuffer(buffer);  // Call native binding to actually set the buffer
     source.connect(audioCtx.destination);
 
     console.log("Playing 440 Hz tone for 1 second...");

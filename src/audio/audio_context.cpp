@@ -105,9 +105,9 @@ AudioBufferSourceNode::AudioBufferSourceNode(AudioContext* context)
     : AudioNode(context) {}
 
 AudioBufferSourceNode::~AudioBufferSourceNode() {
-    if (isPlaying_) {
-        context_->unregisterSource(this);
-    }
+    // Always unregister: a source that just ended can still be in the list
+    // until the next audio callback removes it.
+    context_->unregisterSource(this);
 }
 
 void AudioBufferSourceNode::setBuffer(std::shared_ptr<AudioBuffer> buffer) {
@@ -115,7 +115,9 @@ void AudioBufferSourceNode::setBuffer(std::shared_ptr<AudioBuffer> buffer) {
 }
 
 void AudioBufferSourceNode::start(double when, double offset, double duration) {
-    if (isPlaying_ || !buffer_) return;
+    // A source node plays once (Web Audio spec). Create a new node to replay.
+    if (started_ || !buffer_) return;
+    started_ = true;
 
     startTime_ = context_->currentTime() + when;
     offsetTime_ = offset;
@@ -139,8 +141,7 @@ void AudioBufferSourceNode::process(float* output, size_t numFrames, int numChan
     // Check if we should stop
     if (stopTime_ >= 0 && currentTime >= stopTime_) {
         isPlaying_ = false;
-        context_->unregisterSource(this);
-        if (onended) onended();
+        ended_ = true;
         return;
     }
 
@@ -163,8 +164,7 @@ void AudioBufferSourceNode::process(float* output, size_t numFrames, int numChan
             } else {
                 // End of buffer
                 isPlaying_ = false;
-                context_->unregisterSource(this);
-                if (onended) onended();
+                ended_ = true;
                 return;
             }
         }
@@ -174,8 +174,7 @@ void AudioBufferSourceNode::process(float* output, size_t numFrames, int numChan
             double playedTime = static_cast<double>(playbackPosition_) / buffer_->sampleRate() - offsetTime_;
             if (playedTime >= durationTime_) {
                 isPlaying_ = false;
-                context_->unregisterSource(this);
-                if (onended) onended();
+                ended_ = true;
                 return;
             }
         }
@@ -309,6 +308,13 @@ void AudioContext::audioCallback(float* output, int numFrames) {
         for (auto* source : activeSources_) {
             source->process(output, numFrames, 2);
         }
+        // Drop the sources that ended in this callback. process() cannot do
+        // it itself: it runs under sourcesMutex_, and unregisterSource()
+        // locks the same mutex, which deadlocks the audio thread.
+        activeSources_.erase(
+            std::remove_if(activeSources_.begin(), activeSources_.end(),
+                           [](AudioBufferSourceNode* source) { return !source->isPlaying(); }),
+            activeSources_.end());
     }
 
     // Clamp output to [-1, 1]

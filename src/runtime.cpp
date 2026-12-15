@@ -774,6 +774,9 @@ public:
         // Drive WebTransport QUIC sessions and dispatch their JS events (main thread)
         webtransport::processEvents();
 
+        // Fire onended for audio sources that finished (main thread)
+        audio::processAudioEvents();
+
         // Process completed async file reads (queues their callbacks)
         // Note: We don't process the pending callbacks immediately because we might
         // still be in a nested callback stack. The callbacks will be processed next frame.
