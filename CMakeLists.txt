@@ -1264,6 +1264,10 @@ elseif(ANDROID)
         GLESv3         # OpenGL ES (required by wgpu-native)
         EGL            # EGL (required by wgpu-native)
     )
+    # Align LOAD segments to 16 KB so the library loads on 16 KB page devices.
+    # Google Play requires this for apps targeting Android 15+. NDK r28+ does it
+    # by default; the pinned NDK 25 needs the flag.
+    target_link_options(mystral-runtime PRIVATE "LINKER:-z,max-page-size=16384")
 endif()
 
 # HTTP client dependencies (libcurl + zlib)
