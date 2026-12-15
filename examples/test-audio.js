@@ -8,8 +8,7 @@
 console.log("Web Audio API Test starting...");
 
 async function main() {
-    // Create AudioContext (call as function, not constructor)
-    const audioCtx = AudioContext();
+    const audioCtx = new AudioContext();
     console.log("AudioContext created, sample rate:", audioCtx.sampleRate);
     console.log("AudioContext state:", audioCtx.state);
 
