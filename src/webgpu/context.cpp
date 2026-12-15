@@ -112,6 +112,7 @@ const WGPUFeatureName kOptionalFeatures[] = {
 #endif
     WGPUFeatureName_RG11B10UfloatRenderable,
     WGPUFeatureName_Depth32FloatStencil8,
+    WGPUFeatureName_TimestampQuery,
 };
 
 std::vector<WGPUFeatureName> selectOptionalFeatures(WGPUAdapter adapter) {
