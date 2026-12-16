@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <memory>
 #include <fstream>
+#include <atomic>
 #include <thread>
 #include <chrono>
 
@@ -277,7 +278,7 @@ static void onBufferMapped(WGPUBufferMapAsyncStatus status, void* userdata) {
 // Error scopes. popErrorScope waits for the backend callback on the JS thread, the same way
 // mapAsync waits for its map callback, then resolves with a GPUError subclass or null.
 struct ErrorScopeData {
-    bool completed = false;
+    std::atomic<bool> completed{false};
     bool failed = false;
     WGPUErrorType type = WGPUErrorType_NoError;
     std::string message;
@@ -291,14 +292,14 @@ static void onErrorScopePopped(WGPUPopErrorScopeStatus status, WGPUErrorType typ
     data->failed = status != WGPUPopErrorScopeStatus_Success;
     data->type = type;
     if (message.data && message.length > 0) data->message = std::string(message.data, message.length);
-    data->completed = true;
+    data->completed.store(true, std::memory_order_release);
 }
 #else
 static void onErrorScopePopped(WGPUErrorType type, const char* message, void* userdata) {
     auto* data = static_cast<ErrorScopeData*>(userdata);
     data->type = type;
     if (message) data->message = message;
-    data->completed = true;
+    data->completed.store(true, std::memory_order_release);
 }
 #endif
 
@@ -538,6 +539,7 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
     g_device = (WGPUDevice)wgpuDevice;
     g_queue = (WGPUQueue)wgpuQueue;
     g_surface = (WGPUSurface)wgpuSurface;
+    g_errorScopeDepth = 0;
 
     // Set canvas dimensions from window size
     g_canvasWidth = width;
@@ -4338,6 +4340,10 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                                 g_engine->throwException("TypeError: pushErrorScope received an unknown filter");
                                 return g_engine->newUndefined();
                             }
+                            if (!g_device) {
+                                g_engine->throwException("pushErrorScope: no WebGPU device");
+                                return g_engine->newUndefined();
+                            }
                             wgpuDevicePushErrorScope(g_device, filter);
                             g_errorScopeDepth++;
                             if (g_verboseLogging) std::cout << "[WebGPU] pushErrorScope: " << filterName << std::endl;
@@ -4354,6 +4360,11 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                             static const char* kReject =
                                 "(message) => { const e = new Error(message); e.name = 'OperationError';"
                                 " return Promise.reject(e); }";
+                            if (!g_device) {
+                                auto reject = g_engine->evalScriptWithResult(kReject, "popErrorScope-reject");
+                                return g_engine->call(reject, g_engine->newUndefined(),
+                                    {g_engine->newString("popErrorScope: no WebGPU device")});
+                            }
                             if (g_errorScopeDepth == 0) {
                                 auto reject = g_engine->evalScriptWithResult(kReject, "popErrorScope-reject");
                                 return g_engine->call(reject, g_engine->newUndefined(),
@@ -4376,36 +4387,40 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
 #endif
                             // Errors from submitted work can arrive after the submit returns:
                             // process events until the callback runs. A lost device ends the wait.
-                            for (int poll = 0; !data.completed && poll < 10000; poll++) {
+                            for (int poll = 0; !data.completed.load(std::memory_order_acquire) && poll < 10000; poll++) {
 #if defined(MYSTRAL_WEBGPU_WGPU)
                                 wgpuDevicePoll(g_device, false, nullptr);
 #else
                                 if (g_instance) wgpuInstanceProcessEvents(g_instance);
                                 wgpuDeviceTick(g_device);
 #endif
-                                if (!data.completed) std::this_thread::sleep_for(std::chrono::microseconds(100));
+                                if (!data.completed.load(std::memory_order_acquire)) {
+                                    std::this_thread::sleep_for(std::chrono::microseconds(100));
+                                }
                             }
-                            if (!data.completed) {
+                            if (!data.completed.load(std::memory_order_acquire)) {
                                 auto reject = g_engine->evalScriptWithResult(kReject, "popErrorScope-reject");
                                 return g_engine->call(reject, g_engine->newUndefined(),
                                     {g_engine->newString("popErrorScope timed out waiting for the device")});
                             }
-                            const ErrorScopeData result = data;
+                            const bool failed = data.failed;
+                            const WGPUErrorType errorType = data.type;
+                            const std::string errorMessage = std::move(data.message);
                             delete scope;
-                            if (result.failed) {
+                            if (failed) {
                                 auto reject = g_engine->evalScriptWithResult(kReject, "popErrorScope-reject");
-                                const std::string message = "popErrorScope failed: " + result.message;
+                                const std::string message = "popErrorScope failed: " + errorMessage;
                                 return g_engine->call(reject, g_engine->newUndefined(), {g_engine->newString(message.c_str())});
                             }
-                            if (result.type == WGPUErrorType_NoError) {
+                            if (errorType == WGPUErrorType_NoError) {
                                 return g_engine->evalScriptWithResult("Promise.resolve(null)", "popErrorScope");
                             }
                             auto resolve = g_engine->evalScriptWithResult(
                                 "(name, message) => Promise.resolve(new globalThis[name](message))",
                                 "popErrorScope-resolve");
                             return g_engine->call(resolve, g_engine->newUndefined(),
-                                {g_engine->newString(gpuErrorClassName(result.type)),
-                                 g_engine->newString(result.message.c_str())});
+                                {g_engine->newString(gpuErrorClassName(errorType)),
+                                 g_engine->newString(errorMessage.c_str())});
                         })
                     );
 
