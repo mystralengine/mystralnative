@@ -354,13 +354,12 @@ void initializeAudioBindings(js::Engine* engine) {
                                                        return jsCtx;
                                                    });
 
-    // A native function is not a constructor on QuickJS and JavaScriptCore, so
-    // `new AudioContext()` threw "not a constructor" there. Wrap the native
-    // factory in a plain JS function: it works with `new`, Reflect.construct
-    // and a plain call, and `instanceof AudioContext` holds.
+    // Wrap the native constructor in a JS function so `new AudioContext()`,
+    // `Reflect.construct(AudioContext, [])`, plain `AudioContext()`, and
+    // `instanceof AudioContext` all work consistently across V8, QuickJS, and JSC.
     auto makeConstructor = engine->evalScriptWithResult(R"JS((function (create) {
   function AudioContext(options) {
-    const context = create(options);
+    const context = new create(options);
     Object.setPrototypeOf(context, AudioContext.prototype);
     return context;
   }
