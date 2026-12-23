@@ -117,10 +117,12 @@ AudioBufferSourceNode::~AudioBufferSourceNode() {
 }
 
 void AudioBufferSourceNode::setBuffer(std::shared_ptr<AudioBuffer> buffer) {
+    std::lock_guard<std::mutex> lock(mutex_);
     buffer_ = buffer;
 }
 
 void AudioBufferSourceNode::start(double when, double offset, double duration) {
+    std::unique_lock<std::mutex> lock(mutex_);
     // A source node plays once (Web Audio spec). Create a new node to replay.
     if (started_ || !buffer_) return;
     started_ = true;
@@ -131,15 +133,18 @@ void AudioBufferSourceNode::start(double when, double offset, double duration) {
     playbackPosition_ = static_cast<size_t>(offset * buffer_->sampleRate());
     isPlaying_ = true;
 
+    lock.unlock();
     context_->registerSource(this);
 }
 
 void AudioBufferSourceNode::stop(double when) {
+    std::lock_guard<std::mutex> lock(mutex_);
     if (!isPlaying_) return;
     stopTime_ = context_->currentTime() + when;
 }
 
 void AudioBufferSourceNode::process(float* output, size_t numFrames, int numChannels) {
+    std::lock_guard<std::mutex> lock(mutex_);
     if (!isPlaying_ || !buffer_) return;
 
     double currentTime = context_->currentTime();
@@ -159,14 +164,24 @@ void AudioBufferSourceNode::process(float* output, size_t numFrames, int numChan
     int bufferChannels = buffer_->numberOfChannels();
     size_t bufferLength = buffer_->length();
 
+    if (bufferLength == 0) {
+        isPlaying_ = false;
+        ended_ = true;
+        return;
+    }
+    const size_t loopStartSample = std::min(
+        static_cast<size_t>(std::clamp(loopStart_, 0.0, buffer_->duration()) * buffer_->sampleRate()),
+        bufferLength);
+    const size_t loopEndSample = loopEnd_ > 0
+                               ? std::min(
+                                     static_cast<size_t>(std::min(loopEnd_, buffer_->duration()) * buffer_->sampleRate()),
+                                     bufferLength)
+                               : bufferLength;
+    const bool validLoop = loopStartSample < loopEndSample;
     for (size_t frame = 0; frame < numFrames; frame++) {
-        if (playbackPosition_ >= bufferLength) {
+        if (playbackPosition_ >= (loop_ && validLoop ? loopEndSample : bufferLength)) {
             if (loop_) {
-                size_t loopStartSample = static_cast<size_t>(loopStart_ * buffer_->sampleRate());
-                size_t loopEndSample = loopEnd_ > 0
-                    ? static_cast<size_t>(loopEnd_ * buffer_->sampleRate())
-                    : bufferLength;
-                playbackPosition_ = loopStartSample;
+                playbackPosition_ = validLoop ? loopStartSample : 0;
             } else {
                 // End of buffer
                 isPlaying_ = false;
@@ -239,7 +254,7 @@ AudioContext::~AudioContext() {
 }
 
 double AudioContext::currentTime() const {
-    return static_cast<double>(sampleCount_) / sampleRate_;
+    return static_cast<double>(sampleCount_.load()) / sampleRate_;
 }
 
 std::shared_ptr<AudioBuffer> AudioContext::createBuffer(int numberOfChannels, size_t length, float sampleRate) {

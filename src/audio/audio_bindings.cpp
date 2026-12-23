@@ -40,7 +40,7 @@ js::JSValueHandle createAudioBufferJS(js::Engine* engine, std::shared_ptr<AudioB
     auto jsBuffer = engine->newObject();
 
     // Store native pointer
-    void* key = jsBuffer.ptr;
+    void* key = buffer.get();
     g_audioBuffers[key] = buffer;
 
     // Store raw pointer as private data for lookup
@@ -86,10 +86,15 @@ js::JSValueHandle createSourceNodeJS(js::Engine* engine, AudioBufferSourceNode* 
         engine->newFunction("_setBuffer", [nodePtr](void* ctx, const std::vector<js::JSValueHandle>& args) -> js::JSValueHandle {
             if (args.empty()) return g_jsEngine->newUndefined();
 
+            if (g_jsEngine->isNull(args[0])) {
+                nodePtr->setBuffer(nullptr);
+                return g_jsEngine->newUndefined();
+            }
+
             // Get the native AudioBuffer pointer from the JS object's private data
             void* privateData = g_jsEngine->getPrivateData(args[0]);
             if (!privateData) {
-                std::cerr << "[Audio] Warning: buffer has no private data" << std::endl;
+                g_jsEngine->throwException("buffer must be an AudioBuffer or null");
                 return g_jsEngine->newUndefined();
             }
 
@@ -103,7 +108,7 @@ js::JSValueHandle createSourceNodeJS(js::Engine* engine, AudioBufferSourceNode* 
                 }
             }
 
-            std::cerr << "[Audio] Warning: buffer not found in registry" << std::endl;
+            g_jsEngine->throwException("buffer must be an AudioBuffer or null");
             return g_jsEngine->newUndefined();
         })
     );
@@ -120,6 +125,17 @@ js::JSValueHandle createSourceNodeJS(js::Engine* engine, AudioBufferSourceNode* 
     // loopStart, loopEnd
     engine->setProperty(jsNode, "loopStart", engine->newNumber(0));
     engine->setProperty(jsNode, "loopEnd", engine->newNumber(0));
+
+    engine->setProperty(jsNode, "_setLoopStart",
+                        engine->newFunction("_setLoopStart", [nodePtr](void*, const std::vector<js::JSValueHandle>& args) {
+                            if (!args.empty()) nodePtr->setLoopStart(g_jsEngine->toNumber(args[0]));
+                            return g_jsEngine->newUndefined();
+                        }));
+    engine->setProperty(jsNode, "_setLoopEnd",
+                        engine->newFunction("_setLoopEnd", [nodePtr](void*, const std::vector<js::JSValueHandle>& args) {
+                            if (!args.empty()) nodePtr->setLoopEnd(g_jsEngine->toNumber(args[0]));
+                            return g_jsEngine->newUndefined();
+                        }));
 
     // connect(destination)
     engine->setProperty(jsNode, "connect",
@@ -275,7 +291,7 @@ js::JSValueHandle createAudioContextJS(js::Engine* engine, AudioContext* ctxPtr)
 
             // Pass undefined for context (not needed for our implementation)
             auto jsNode = createGainNodeJS(g_jsEngine, nodePtr, g_jsEngine->newUndefined());
-            g_gainNodes[jsNode.ptr] = std::move(node);
+            g_gainNodes[nodePtr] = std::move(node);
 
             return jsNode;
         })
@@ -344,15 +360,16 @@ void initializeAudioBindings(js::Engine* engine) {
 
     // Create AudioContext constructor
     auto audioContextCtor = engine->newConstructor("AudioContext",
-                                                   [](void* ctx, const std::vector<js::JSValueHandle>& args) -> js::JSValueHandle {
-                                                       auto context = std::make_unique<AudioContext>();
-                                                       auto* ctxPtr = context.get();
+        [](void* ctx, const std::vector<js::JSValueHandle>& args) -> js::JSValueHandle {
+            auto context = std::make_unique<AudioContext>();
+            auto* ctxPtr = context.get();
 
-                                                       auto jsCtx = createAudioContextJS(g_jsEngine, ctxPtr);
-                                                       g_audioContexts[jsCtx.ptr] = std::move(context);
+            auto jsCtx = createAudioContextJS(g_jsEngine, ctxPtr);
+            g_audioContexts[ctxPtr] = std::move(context);
 
-                                                       return jsCtx;
-                                                   });
+            return jsCtx;
+        }
+    );
 
     // Wrap the native constructor in a JS function so `new AudioContext()`,
     // `Reflect.construct(AudioContext, [])`, plain `AudioContext()`, and
@@ -376,19 +393,29 @@ void initializeAudioBindings(js::Engine* engine) {
     // Also support webkitAudioContext for compatibility
     engine->setGlobalProperty("webkitAudioContext", audioContextCtor);
 
-    g_defineSourceAccessors = engine->evalScriptWithResult(R"JS((function (node) {
-  let buffer = null;
-  let loop = false;
-  Object.defineProperty(node, "buffer", {
-    enumerable: true,
-    get() { return buffer; },
-    set(value) { buffer = value; if (value) node._setBuffer(value); },
-  });
-  Object.defineProperty(node, "loop", {
-    enumerable: true,
-    get() { return loop; },
-    set(value) { loop = !!value; node._setLoop(loop); },
-  });
+    // Keep JS values in JS closures, avoiding captured frame-scoped engine handles.
+    g_defineSourceAccessors = engine->evalScriptWithResult(R"JS((function (source) {
+  for (const [name, initial, setter, convert] of [
+    ["buffer", null, source._setBuffer, value => value],
+    ["loop", false, source._setLoop, Boolean],
+    ["loopStart", 0, source._setLoopStart, Number],
+    ["loopEnd", 0, source._setLoopEnd, Number],
+  ]) {
+    let value = initial;
+    Object.defineProperty(source, name, {
+      enumerable: true,
+      configurable: true,
+      get() { return value; },
+      set(next) {
+        next = convert(next);
+        if ((name === "loopStart" || name === "loopEnd") && !Number.isFinite(next)) {
+          throw new TypeError(name + " must be finite");
+        }
+        setter(next);
+        value = next;
+      },
+    });
+  }
 }))JS", "audio-source-accessors.js");
     g_hasSourceAccessors = engine->isFunction(g_defineSourceAccessors);
     if (g_hasSourceAccessors) {
