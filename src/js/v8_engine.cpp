@@ -104,10 +104,11 @@ public:
             delete handle;
         }
         frameHandles_.clear();
-        for (auto* fn : frameNativeFunctions_) {
-            delete fn;
+        for (auto* binding : nativeFunctionBindings_) {
+            binding->function.Reset();
+            delete binding;
         }
-        frameNativeFunctions_.clear();
+        nativeFunctionBindings_.clear();
         for (auto& entry : moduleCache_) {
             entry.second.Reset();
         }
@@ -547,25 +548,39 @@ public:
         v8::Local<v8::Context> context = context_.Get(isolate_);
         v8::Context::Scope context_scope(context);
 
-        // Store the callback
-        auto* fnPtr = new NativeFunction(fn);
-        v8::Local<v8::External> external = v8::External::New(isolate_, fnPtr);
-
-        // Track per-frame NativeFunction allocations for cleanup
-        // Init-time functions (created before beginFrame) are NOT tracked
-        // and persist for the lifetime of the engine
-        // Also skip tracking when suspended (for cached wrapper creation)
-        if (inFrame_ && !frameTrackingSuspended_) {
-            frameNativeFunctions_.push_back(fnPtr);
-        }
-
-        // Use Function::New instead of FunctionTemplate::New — lighter weight,
-        // avoids SharedFunctionInfo/FeedbackVector accumulation that prevents GC
-        v8::Local<v8::Function> func = v8::Function::New(context, nativeCallback, external).ToLocalChecked();
+        // A JavaScript function can outlive the frame that created it.
+        // Keep its native callback alive until V8 collects the function.
+        auto* binding = new NativeFunctionBinding();
+        binding->callback = std::move(fn);
+        binding->owner = this;
+        v8::Local<v8::External> external =
+            v8::External::New(isolate_, &binding->callback);
+        v8::Local<v8::Function> func =
+            v8::Function::New(context, nativeCallback, external).ToLocalChecked();
+        binding->function.Reset(isolate_, func);
+        nativeFunctionBindings_.insert(binding);
+        binding->function.SetWeak(binding,
+            [](const v8::WeakCallbackInfo<NativeFunctionBinding>& info) {
+                auto* binding = info.GetParameter();
+                binding->function.Reset();
+                binding->owner->nativeFunctionBindings_.erase(binding);
+                delete binding;
+            }, v8::WeakCallbackType::kParameter);
 
         v8::Persistent<v8::Value>* persistent = new v8::Persistent<v8::Value>(isolate_, func);
         frameHandles_.insert(persistent);
         return {persistent, isolate_};
+    }
+
+    JSValueHandle newConstructor(const char* name, NativeFunction fn) override {
+        // Function::New defaults to ConstructorBehavior::kAllow.
+        auto constructor = newFunction(name, fn);
+        v8::Isolate::Scope isolate_scope(isolate_);
+        v8::HandleScope handle_scope(isolate_);
+        auto* persistent = static_cast<v8::Persistent<v8::Value>*>(constructor.ptr);
+        persistent->Get(isolate_).As<v8::Function>()->SetName(
+            v8::String::NewFromUtf8(isolate_, name).ToLocalChecked());
+        return constructor;
     }
 
     // ========================================================================
@@ -794,12 +809,6 @@ public:
             }
         }
         frameHandles_.clear();
-
-        // Free NativeFunction allocations created during this frame
-        for (auto* fn : frameNativeFunctions_) {
-            delete fn;
-        }
-        frameNativeFunctions_.clear();
 
         inFrame_ = false;
 
@@ -1155,6 +1164,12 @@ private:
         }
     }
 
+    struct NativeFunctionBinding {
+        v8::Global<v8::Function> function;
+        NativeFunction callback;
+        V8Engine* owner = nullptr;
+    };
+
     // Weak reference data for GC-triggered Dawn resource cleanup
     struct WeakRef {
         v8::Persistent<v8::Value> persistent;
@@ -1171,7 +1186,7 @@ private:
     std::unordered_map<std::string, v8::Global<v8::Module>> moduleCache_;
     std::unordered_map<int, std::string> moduleIdToPath_;  // Reverse lookup: module hash -> path
     std::unordered_set<v8::Persistent<v8::Value>*> frameHandles_;  // Handles to free at end of frame
-    std::vector<NativeFunction*> frameNativeFunctions_;  // NativeFunction allocations to free at end of frame
+    std::unordered_set<NativeFunctionBinding*> nativeFunctionBindings_;
     bool inFrame_ = false;  // True during animation frame execution
     bool frameTrackingSuspended_ = false;  // When true, skip frame tracking for new allocations
 };

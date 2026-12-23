@@ -136,8 +136,6 @@ js::JSValueHandle createSourceNodeJS(js::Engine* engine, AudioBufferSourceNode* 
                             if (!args.empty()) nodePtr->setLoopEnd(g_jsEngine->toNumber(args[0]));
                             return g_jsEngine->newUndefined();
                         }));
-    engine->call(engine->getGlobalProperty("__mystralBindAudioSource"),
-                 engine->newUndefined(), {jsNode});
 
     // connect(destination)
     engine->setProperty(jsNode, "connect",
@@ -360,35 +358,8 @@ js::JSValueHandle createAudioContextJS(js::Engine* engine, AudioContext* ctxPtr)
 void initializeAudioBindings(js::Engine* engine) {
     g_jsEngine = engine;
 
-    // Keep JS values in JS closures, avoiding captured frame-scoped engine handles.
-    engine->eval(R"JS(
-        globalThis.__mystralBindAudioSource = function(source) {
-            for (const [name, setter, convert] of [
-                ['buffer', source._setBuffer, value => value],
-                ['loop', source._setLoop, Boolean],
-                ['loopStart', source._setLoopStart, Number],
-                ['loopEnd', source._setLoopEnd, Number],
-            ]) {
-                let value = source[name];
-                Object.defineProperty(source, name, {
-                    enumerable: true, configurable: true,
-                    get() { return value; },
-                    set(next) {
-                        next = convert(next);
-                        if ((name === 'loopStart' || name === 'loopEnd') && !Number.isFinite(next)) {
-                            throw new TypeError(name + ' must be finite');
-                        }
-                        setter(next);
-                        value = next;
-                    },
-                });
-            }
-        };
-    )JS",
-                 "audio-source-properties.js");
-
     // Create AudioContext constructor
-    auto audioContextCtor = engine->newFunction("AudioContext",
+    auto audioContextCtor = engine->newConstructor("AudioContext",
         [](void* ctx, const std::vector<js::JSValueHandle>& args) -> js::JSValueHandle {
             auto context = std::make_unique<AudioContext>();
             auto* ctxPtr = context.get();
@@ -400,13 +371,12 @@ void initializeAudioBindings(js::Engine* engine) {
         }
     );
 
-    // A native function is not a constructor on QuickJS and JavaScriptCore, so
-    // `new AudioContext()` threw "not a constructor" there. Wrap the native
-    // factory in a plain JS function: it works with `new`, Reflect.construct
-    // and a plain call, and `instanceof AudioContext` holds.
+    // Wrap the native constructor in a JS function so `new AudioContext()`,
+    // `Reflect.construct(AudioContext, [])`, plain `AudioContext()`, and
+    // `instanceof AudioContext` all work consistently across V8, QuickJS, and JSC.
     auto makeConstructor = engine->evalScriptWithResult(R"JS((function (create) {
   function AudioContext(options) {
-    const context = create(options);
+    const context = new create(options);
     Object.setPrototypeOf(context, AudioContext.prototype);
     return context;
   }
@@ -423,19 +393,29 @@ void initializeAudioBindings(js::Engine* engine) {
     // Also support webkitAudioContext for compatibility
     engine->setGlobalProperty("webkitAudioContext", audioContextCtor);
 
-    g_defineSourceAccessors = engine->evalScriptWithResult(R"JS((function (node) {
-  let buffer = null;
-  let loop = false;
-  Object.defineProperty(node, "buffer", {
-    enumerable: true,
-    get() { return buffer; },
-    set(value) { buffer = value; if (value) node._setBuffer(value); },
-  });
-  Object.defineProperty(node, "loop", {
-    enumerable: true,
-    get() { return loop; },
-    set(value) { loop = !!value; node._setLoop(loop); },
-  });
+    // Keep JS values in JS closures, avoiding captured frame-scoped engine handles.
+    g_defineSourceAccessors = engine->evalScriptWithResult(R"JS((function (source) {
+  for (const [name, initial, setter, convert] of [
+    ["buffer", null, source._setBuffer, value => value],
+    ["loop", false, source._setLoop, Boolean],
+    ["loopStart", 0, source._setLoopStart, Number],
+    ["loopEnd", 0, source._setLoopEnd, Number],
+  ]) {
+    let value = initial;
+    Object.defineProperty(source, name, {
+      enumerable: true,
+      configurable: true,
+      get() { return value; },
+      set(next) {
+        next = convert(next);
+        if ((name === "loopStart" || name === "loopEnd") && !Number.isFinite(next)) {
+          throw new TypeError(name + " must be finite");
+        }
+        setter(next);
+        value = next;
+      },
+    });
+  }
 }))JS", "audio-source-accessors.js");
     g_hasSourceAccessors = engine->isFunction(g_defineSourceAccessors);
     if (g_hasSourceAccessors) {

@@ -166,11 +166,16 @@ void AudioBufferSourceNode::process(float* output, size_t numFrames, int numChan
 
     if (bufferLength == 0) {
         isPlaying_ = false;
+        ended_ = true;
         return;
     }
-    const size_t loopStartSample = static_cast<size_t>(std::clamp(loopStart_, 0.0, buffer_->duration()) * buffer_->sampleRate());
-    size_t loopEndSample = loopEnd_ > 0
-                               ? static_cast<size_t>(std::min(loopEnd_, buffer_->duration()) * buffer_->sampleRate())
+    const size_t loopStartSample = std::min(
+        static_cast<size_t>(std::clamp(loopStart_, 0.0, buffer_->duration()) * buffer_->sampleRate()),
+        bufferLength);
+    const size_t loopEndSample = loopEnd_ > 0
+                               ? std::min(
+                                     static_cast<size_t>(std::min(loopEnd_, buffer_->duration()) * buffer_->sampleRate()),
+                                     bufferLength)
                                : bufferLength;
     const bool validLoop = loopStartSample < loopEndSample;
     for (size_t frame = 0; frame < numFrames; frame++) {
