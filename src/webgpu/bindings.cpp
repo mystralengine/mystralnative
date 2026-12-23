@@ -377,18 +377,45 @@ static const std::pair<const char*, WGPUTextureFormat> kFeatureTextureFormats[] 
  */
 static const char* formatToString(WGPUTextureFormat format) {
     switch (format) {
-        case WGPUTextureFormat_BGRA8Unorm: return "bgra8unorm";
-        case WGPUTextureFormat_BGRA8UnormSrgb: return "bgra8unorm-srgb";
+        case WGPUTextureFormat_R8Unorm: return "r8unorm";
+        case WGPUTextureFormat_R8Snorm: return "r8snorm";
+        case WGPUTextureFormat_R8Uint: return "r8uint";
+        case WGPUTextureFormat_R8Sint: return "r8sint";
+        case WGPUTextureFormat_R16Uint: return "r16uint";
+        case WGPUTextureFormat_R16Sint: return "r16sint";
+        case WGPUTextureFormat_R16Float: return "r16float";
+        case WGPUTextureFormat_RG8Unorm: return "rg8unorm";
+        case WGPUTextureFormat_RG8Snorm: return "rg8snorm";
+        case WGPUTextureFormat_RG8Uint: return "rg8uint";
+        case WGPUTextureFormat_RG8Sint: return "rg8sint";
+        case WGPUTextureFormat_R32Float: return "r32float";
+        case WGPUTextureFormat_R32Uint: return "r32uint";
+        case WGPUTextureFormat_R32Sint: return "r32sint";
+        case WGPUTextureFormat_RG16Uint: return "rg16uint";
+        case WGPUTextureFormat_RG16Sint: return "rg16sint";
+        case WGPUTextureFormat_RG16Float: return "rg16float";
         case WGPUTextureFormat_RGBA8Unorm: return "rgba8unorm";
         case WGPUTextureFormat_RGBA8UnormSrgb: return "rgba8unorm-srgb";
-        case WGPUTextureFormat_R8Unorm: return "r8unorm";
-        case WGPUTextureFormat_RG8Unorm: return "rg8unorm";
-        case WGPUTextureFormat_R16Float: return "r16float";
-        case WGPUTextureFormat_RG16Float: return "rg16float";
-        case WGPUTextureFormat_R32Float: return "r32float";
+        case WGPUTextureFormat_RGBA8Snorm: return "rgba8snorm";
+        case WGPUTextureFormat_RGBA8Uint: return "rgba8uint";
+        case WGPUTextureFormat_RGBA8Sint: return "rgba8sint";
+        case WGPUTextureFormat_BGRA8Unorm: return "bgra8unorm";
+        case WGPUTextureFormat_BGRA8UnormSrgb: return "bgra8unorm-srgb";
+        case WGPUTextureFormat_RGB10A2Uint: return "rgb10a2uint";
+        case WGPUTextureFormat_RGB10A2Unorm: return "rgb10a2unorm";
+        case WGPUTextureFormat_RG11B10Ufloat: return "rg11b10ufloat";
+        case WGPUTextureFormat_RGB9E5Ufloat: return "rgb9e5ufloat";
         case WGPUTextureFormat_RG32Float: return "rg32float";
+        case WGPUTextureFormat_RG32Uint: return "rg32uint";
+        case WGPUTextureFormat_RG32Sint: return "rg32sint";
+        case WGPUTextureFormat_RGBA16Uint: return "rgba16uint";
+        case WGPUTextureFormat_RGBA16Sint: return "rgba16sint";
         case WGPUTextureFormat_RGBA16Float: return "rgba16float";
         case WGPUTextureFormat_RGBA32Float: return "rgba32float";
+        case WGPUTextureFormat_RGBA32Uint: return "rgba32uint";
+        case WGPUTextureFormat_RGBA32Sint: return "rgba32sint";
+        case WGPUTextureFormat_Stencil8: return "stencil8";
+        case WGPUTextureFormat_Depth16Unorm: return "depth16unorm";
         case WGPUTextureFormat_Depth24Plus: return "depth24plus";
         case WGPUTextureFormat_Depth24PlusStencil8: return "depth24plus-stencil8";
         case WGPUTextureFormat_Depth32Float: return "depth32float";
@@ -414,11 +441,37 @@ static WGPUTextureFormat stringToFormat(const std::string& format) {
     if (format == "rg16float") return WGPUTextureFormat_RG16Float;
     if (format == "r32float") return WGPUTextureFormat_R32Float;
     if (format == "rg32float") return WGPUTextureFormat_RG32Float;
+    if (format == "r32uint") return WGPUTextureFormat_R32Uint;
+    if (format == "rg32uint") return WGPUTextureFormat_RG32Uint;
+    if (format == "rg8uint") return WGPUTextureFormat_RG8Uint;
+    if (format == "r8uint") return WGPUTextureFormat_R8Uint;
+    if (format == "r8sint") return WGPUTextureFormat_R8Sint;
+    if (format == "rg8sint") return WGPUTextureFormat_RG8Sint;
+    if (format == "r32sint") return WGPUTextureFormat_R32Sint;
+    if (format == "rg32sint") return WGPUTextureFormat_RG32Sint;
+    if (format == "rgba8uint") return WGPUTextureFormat_RGBA8Uint;
+    if (format == "rgba8sint") return WGPUTextureFormat_RGBA8Sint;
+    if (format == "rgba16uint") return WGPUTextureFormat_RGBA16Uint;
+    if (format == "rgba16sint") return WGPUTextureFormat_RGBA16Sint;
+    if (format == "rgba32uint") return WGPUTextureFormat_RGBA32Uint;
+    if (format == "rgba32sint") return WGPUTextureFormat_RGBA32Sint;
     if (format == "rgba16float") return WGPUTextureFormat_RGBA16Float;
     if (format == "rgba32float") return WGPUTextureFormat_RGBA32Float;
+    if (format == "depth16unorm") return WGPUTextureFormat_Depth16Unorm;
     if (format == "depth24plus") return WGPUTextureFormat_Depth24Plus;
     if (format == "depth24plus-stencil8") return WGPUTextureFormat_Depth24PlusStencil8;
     if (format == "depth32float") return WGPUTextureFormat_Depth32Float;
+    if (format == "r8snorm") return WGPUTextureFormat_R8Snorm;
+    if (format == "r16uint") return WGPUTextureFormat_R16Uint;
+    if (format == "r16sint") return WGPUTextureFormat_R16Sint;
+    if (format == "rg8snorm") return WGPUTextureFormat_RG8Snorm;
+    if (format == "rg16uint") return WGPUTextureFormat_RG16Uint;
+    if (format == "rg16sint") return WGPUTextureFormat_RG16Sint;
+    if (format == "rgba8snorm") return WGPUTextureFormat_RGBA8Snorm;
+    if (format == "rgb10a2uint") return WGPUTextureFormat_RGB10A2Uint;
+    if (format == "rgb10a2unorm") return WGPUTextureFormat_RGB10A2Unorm;
+    if (format == "rgb9e5ufloat") return WGPUTextureFormat_RGB9E5Ufloat;
+    if (format == "stencil8") return WGPUTextureFormat_Stencil8;
     for (const auto& entry : kFeatureTextureFormats) {
         if (format == entry.first) return entry.second;
     }
@@ -495,12 +548,20 @@ static WGPUCompareFunction stringToCompareFunction(const std::string& func) {
     return WGPUCompareFunction_Undefined;  // Default (no comparison)
 }
 
+// Native WebGPU distinguishes an omitted stride from an explicit zero.
+// Omitted strides are valid for a single row/image; let the backend validate them.
+static uint32_t getCopyStride(js::JSValueHandle layout, const char* name) {
+    auto value = g_engine->getProperty(layout, name);
+    return g_engine->isUndefined(value) ? WGPU_COPY_STRIDE_UNDEFINED
+                                        : (uint32_t)g_engine->toNumber(value);
+}
+
 // Apply canvas configuration to the native surface or headless target.
 static bool configureCanvas(js::JSValueHandle descriptor) {
     auto format = stringToFormat(g_engine->toString(g_engine->getProperty(descriptor, "format")));
     std::vector<uint32_t> viewFormats;
     auto formats = g_engine->getProperty(descriptor, "viewFormats");
-    if (!g_engine->isUndefined(formats)) {
+    if (!g_engine->isUndefined(formats) && !g_engine->isNull(formats)) {
         auto length = (uint32_t)g_engine->toNumber(g_engine->getProperty(formats, "length"));
         for (uint32_t i = 0; i < length; ++i) {
             viewFormats.push_back(stringToFormat(g_engine->toString(g_engine->getPropertyIndex(formats, i))));
@@ -753,9 +814,9 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                             // Create texture view
                             WGPUTextureViewDescriptor viewDesc = {};
                             viewDesc.format = it->second.format;
-                            if (!args.empty() && !g_engine->isUndefined(args[0])) {
+                            if (!args.empty() && !g_engine->isUndefined(args[0]) && !g_engine->isNull(args[0])) {
                                 auto format = g_engine->getProperty(args[0], "format");
-                                if (!g_engine->isUndefined(format)) {
+                                if (!g_engine->isUndefined(format) && !g_engine->isNull(format)) {
                                     viewDesc.format = stringToFormat(g_engine->toString(format));
                                 }
                             }
@@ -1030,9 +1091,9 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
 
                                         WGPUTextureViewDescriptor viewDesc = {};
                                         viewDesc.format = it->second.format;
-                                        if (!a.empty() && !g_engine->isUndefined(a[0])) {
+                                        if (!a.empty() && !g_engine->isUndefined(a[0]) && !g_engine->isNull(a[0])) {
                                             auto format = g_engine->getProperty(a[0], "format");
-                                            if (!g_engine->isUndefined(format)) {
+                                            if (!g_engine->isUndefined(format) && !g_engine->isNull(format)) {
                                                 viewDesc.format = stringToFormat(g_engine->toString(format));
                                             }
                                         }
@@ -1428,7 +1489,7 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                                 return g_engine->newUndefined();
                             }
 
-                            // Parse size FIRST (need height for rowsPerImage default)
+                            // Parse copy size
                             auto sizeVal = args[3];
                             uint32_t width = 1, height = 1, depthOrArrayLayers = 1;
                             auto lengthProp = g_engine->getProperty(sizeVal, "length");
@@ -1446,17 +1507,14 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                                 if (!g_engine->isUndefined(d)) depthOrArrayLayers = (uint32_t)g_engine->toNumber(d);
                             }
 
-                            // Parse dataLayout {offset?, bytesPerRow, rowsPerImage?}
+                            // Parse dataLayout {offset?, bytesPerRow?, rowsPerImage?}
                             auto dataLayout = args[2];
                             auto layoutOffsetVal = g_engine->getProperty(dataLayout, "offset");
                             uint64_t layoutOffset = g_engine->isUndefined(layoutOffsetVal) ? 0 : (uint64_t)g_engine->toNumber(layoutOffsetVal);
 
-                            uint32_t bytesPerRow = (uint32_t)g_engine->toNumber(g_engine->getProperty(dataLayout, "bytesPerRow"));
+                            uint32_t bytesPerRow = getCopyStride(dataLayout, "bytesPerRow");
 
-                            auto rowsPerImageVal = g_engine->getProperty(dataLayout, "rowsPerImage");
-                            // rowsPerImage must be >= height for 2D textures (wgpu validation requirement)
-                            uint32_t rowsPerImage = g_engine->isUndefined(rowsPerImageVal) ? height : (uint32_t)g_engine->toNumber(rowsPerImageVal);
-                            if (rowsPerImage == 0) rowsPerImage = height;
+                            uint32_t rowsPerImage = getCopyStride(dataLayout, "rowsPerImage");
 
                             // Create copy structures
                             WGPUImageCopyTexture_Compat destCopy = {};
@@ -3186,9 +3244,10 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
 
                                     // Source (buffer info)
                                     WGPUBuffer buffer = (WGPUBuffer)g_engine->getPrivateData(g_engine->getProperty(sourceProp, "buffer"));
-                                    uint64_t offset = (uint64_t)g_engine->toNumber(g_engine->getProperty(sourceProp, "offset"));
-                                    uint32_t bytesPerRow = (uint32_t)g_engine->toNumber(g_engine->getProperty(sourceProp, "bytesPerRow"));
-                                    uint32_t rowsPerImage = (uint32_t)g_engine->toNumber(g_engine->getProperty(sourceProp, "rowsPerImage"));
+                                    auto offsetProp = g_engine->getProperty(sourceProp, "offset");
+                                    uint64_t offset = g_engine->isUndefined(offsetProp) ? 0 : (uint64_t)g_engine->toNumber(offsetProp);
+                                    uint32_t bytesPerRow = getCopyStride(sourceProp, "bytesPerRow");
+                                    uint32_t rowsPerImage = getCopyStride(sourceProp, "rowsPerImage");
 
                                     // Destination (texture info)
                                     WGPUTexture texture = (WGPUTexture)g_engine->getPrivateData(g_engine->getProperty(destProp, "texture"));
@@ -3212,7 +3271,7 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                                         srcCopy.buffer = buffer;
                                         srcCopy.layout.offset = offset;
                                         srcCopy.layout.bytesPerRow = bytesPerRow;
-                                        srcCopy.layout.rowsPerImage = rowsPerImage > 0 ? rowsPerImage : height;
+                                        srcCopy.layout.rowsPerImage = rowsPerImage;
 
                                         WGPUImageCopyTexture_Compat dstCopy = {};
                                         dstCopy.texture = texture;
@@ -3248,9 +3307,10 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
 
                                     // Destination (buffer info)
                                     WGPUBuffer buffer = (WGPUBuffer)g_engine->getPrivateData(g_engine->getProperty(destProp, "buffer"));
-                                    uint64_t offset = (uint64_t)g_engine->toNumber(g_engine->getProperty(destProp, "offset"));
-                                    uint32_t bytesPerRow = (uint32_t)g_engine->toNumber(g_engine->getProperty(destProp, "bytesPerRow"));
-                                    uint32_t rowsPerImage = (uint32_t)g_engine->toNumber(g_engine->getProperty(destProp, "rowsPerImage"));
+                                    auto offsetProp = g_engine->getProperty(destProp, "offset");
+                                    uint64_t offset = g_engine->isUndefined(offsetProp) ? 0 : (uint64_t)g_engine->toNumber(offsetProp);
+                                    uint32_t bytesPerRow = getCopyStride(destProp, "bytesPerRow");
+                                    uint32_t rowsPerImage = getCopyStride(destProp, "rowsPerImage");
 
                                     // Copy size - can be array [w,h,d] or object {width, height, depthOrArrayLayers}
                                     uint32_t width = 0, height = 0, depthOrLayers = 1;
@@ -3286,7 +3346,7 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
                                         dstCopy.buffer = buffer;
                                         dstCopy.layout.offset = offset;
                                         dstCopy.layout.bytesPerRow = bytesPerRow;
-                                        dstCopy.layout.rowsPerImage = rowsPerImage > 0 ? rowsPerImage : height;
+                                        dstCopy.layout.rowsPerImage = rowsPerImage;
 
                                         WGPUExtent3D copySize = {width, height, depthOrLayers};
                                         wgpuCommandEncoderCopyTextureToBuffer(g_jsCommandEncoder, &srcCopy, &dstCopy, &copySize);
@@ -4512,7 +4572,8 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
     // navigator.gpu.getPreferredCanvasFormat()
     engine->setProperty(gpuObject, "getPreferredCanvasFormat",
         engine->newFunction("getPreferredCanvasFormat", [](void* ctx, const std::vector<js::JSValueHandle>& args) {
-            return g_engine->newString(formatToString(g_surfaceFormat));
+            auto preferred = g_context ? (WGPUTextureFormat)g_context->getPreferredFormat() : g_surfaceFormat;
+            return g_engine->newString(formatToString(preferred));
         })
     );
 
